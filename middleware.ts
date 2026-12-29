@@ -1,5 +1,11 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import {
+  buildRateLimitHeaders,
+  checkRateLimit,
+  extractClientIp,
+  resolveRateLimitRule,
+} from '@/lib/rateLimit';
 
 // Harus sama dengan lib/auth.ts. Middleware berjalan di Edge runtime, jadi
 // verifikasi HMAC memakai Web Crypto (node:crypto tidak tersedia di sini).
@@ -59,6 +65,41 @@ const AUTH_ENTRY_PATHS = ['/login', '/daftar', '/lupa-kata-sandi', '/reset-sandi
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+
+  // 0. Throttling / Rate Limiting terpusat untuk seluruh endpoint REST API
+  if (pathname.startsWith('/api/')) {
+    const rule = resolveRateLimitRule(pathname, req.method);
+    if (!rule) {
+      return NextResponse.next();
+    }
+
+    const ip = extractClientIp(req.headers);
+    const result = checkRateLimit(`${ip}:${rule.tier}`, rule);
+    const rlHeaders = buildRateLimitHeaders(result);
+
+    if (!result.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Terlalu banyak permintaan. Silakan coba lagi setelah jendela waktu berakhir.',
+          rate_limit: {
+            tier: result.tier,
+            limit: result.limit,
+            remaining: result.remaining,
+            retry_after_seconds: result.retryAfterSeconds,
+          },
+        },
+        { status: 429, headers: rlHeaders }
+      );
+    }
+
+    const res = NextResponse.next();
+    for (const [headerName, headerValue] of Object.entries(rlHeaders)) {
+      res.headers.set(headerName, headerValue);
+    }
+    return res;
+  }
+
   const token = req.cookies.get('dewi_session')?.value;
 
   const isPengelola = pathname.startsWith('/pengelola');
@@ -112,6 +153,7 @@ export async function middleware(req: NextRequest) {
 
 export const config = {
   matcher: [
+    '/api/:path*',
     '/pengelola/:path*',
     '/disbudparekraf/:path*',
     '/login',

@@ -4,6 +4,10 @@ Platform terpadu transparansi dokumen LPJ bantuan keuangan desa wisata, pengawas
 
 Repository ini dikembangkan oleh Tim sotodiensracing (Universitas Dian Nuswantoro) dalam rangka kompetisi Web In Action (WIA) 2026 / Multimedia In Action (MIA) 2026, Universitas Pembangunan Nasional "Veteran" Jakarta.
 
+**Live Production (Vercel):** [https://dewijateng-neon.vercel.app](https://dewijateng-neon.vercel.app)  
+**Dokumentasi Interaktif API (Swagger UI):** [https://dewijateng-neon.vercel.app/api-docs](https://dewijateng-neon.vercel.app/api-docs)  
+**Spesifikasi OpenAPI 3.0.3:** [https://dewijateng-neon.vercel.app/api/openapi.json](https://dewijateng-neon.vercel.app/api/openapi.json)
+
 ---
 
 ## Tech Stack
@@ -107,6 +111,38 @@ Aplikasi dapat diakses melalui peramban di `http://localhost:3000`.
 ```bash
 npm run build
 ```
+
+6. Menjalankan unit testing (Vitest — terisolasi tanpa ketergantungan database):
+```bash
+npm test
+```
+
+---
+
+## REST API, Autentikasi, Rate Limiting & Pengujian
+
+### Dokumentasi Interaktif & Postman Collection
+- **Swagger UI**: buka `/api-docs` (`https://dewijateng-neon.vercel.app/api-docs` atau `http://localhost:3000/api-docs`).
+- **OpenAPI JSON**: `GET /api/openapi.json`.
+- **Postman Collection**: impor berkas [`docs/postman/dewi-jateng.postman_collection.json`](docs/postman/dewi-jateng.postman_collection.json). Variabel `baseUrl` sudah mengarah ke deployment Vercel dan skrip test pada `POST /api/auth/login` otomatis menyimpan `{{token}}`.
+
+### Autentikasi REST API (Cookie & Bearer Token)
+- `POST /api/auth/login` — verifikasi kredensial PBKDF2 SHA-512, menyetel cookie HttpOnly `dewi_session`, dan mengembalikan token HMAC-SHA256 (`Authorization: Bearer <token>`).
+- `GET /api/auth/me` — menampilkan profil sesi aktif (`desa` atau `disbudparekraf`).
+- `POST /api/auth/logout` — menghapus sesi cookie.
+- Endpoint terproteksi (`PATCH /api/reports/:code`, `POST /api/balai-desa/lpj/upload`, `POST /api/pokdarwis/reports/:code/resolve`, `POST /api/compliance/trust-score`) menerima autentikasi melalui Cookie maupun Header `Authorization: Bearer <token>` disertai RBAC.
+
+### Throttling (Rate Limiting)
+Seluruh endpoint `/api/*` dilindungi sliding-window rate limiter di `middleware.ts` (`lib/rateLimit.ts`):
+- `POST /api/auth/login`: maks. **10 req / 60 detik / IP**
+- Endpoint mutasi (`POST`/`PATCH`/`PUT`/`DELETE`): maks. **30 req / 60 detik / IP**
+- Endpoint baca (`GET`): maks. **60 req / 60 detik / IP**
+- Setiap respons menyertakan header `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, dan mengembalikan HTTP `429 Too Many Requests` + `Retry-After` bila kuota habis.
+
+### Pagination, Filtering & Dynamic Sorting
+- `GET /api/villages?page=1&limit=10&regency=Semarang&category=MANDIRI&search=Lerep&min_score=80&sort=trust_score&order=desc`
+- `GET /api/reports?page=1&limit=10&status=RESOLVED&category=FASILITAS_RUSAK&regency=Semarang&search=pagar&sort=created_at&order=desc`
+- `GET /api/transparansi?slug=getas-semarang&fiscal_year=2026&expense_category=KESELAMATAN_K3&anomaly_only=true&sort=amount_realized&order=desc`
 
 ---
 

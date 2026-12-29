@@ -132,6 +132,44 @@ export async function getSession(): Promise<SessionUser | null> {
   return parseSession(token);
 }
 
+/** Mengekstrak token dari header `Authorization: Bearer <token>`. */
+export function extractBearerToken(authHeader: string | null | undefined): string | null {
+  if (!authHeader) return null;
+  const match = authHeader.trim().match(/^Bearer\s+(.+)$/i);
+  if (!match) return null;
+  const token = match[1].trim();
+  return token.length > 0 ? token : null;
+}
+
+/**
+ * Mengambil sesi untuk REST API route handler.
+ * Mendukung dua mekanisme autentikasi sekaligus:
+ * 1. Header `Authorization: Bearer <token>` (untuk Postman, Swagger UI, mobile/client)
+ * 2. Cookie HttpOnly `dewi_session` (untuk web browser)
+ */
+export async function getApiSession(req?: {
+  headers: { get(name: string): string | null };
+}): Promise<SessionUser | null> {
+  let authHeader: string | null = null;
+  if (req) {
+    authHeader = req.headers.get('authorization');
+  } else {
+    try {
+      authHeader = headers().get('authorization');
+    } catch {
+      authHeader = null;
+    }
+  }
+
+  if (authHeader !== null) {
+    const bearer = extractBearerToken(authHeader);
+    if (!bearer) return null;
+    return parseSession(bearer);
+  }
+
+  return await getSession();
+}
+
 function isHttpsRequest(): boolean {
   try {
     const h = headers();

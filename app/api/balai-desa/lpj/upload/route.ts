@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth';
+import { getApiSession } from '@/lib/auth';
 import { saveLpjSubmission } from '@/lib/services/lpjService';
 
 /**
@@ -10,7 +10,7 @@ import { saveLpjSubmission } from '@/lib/services/lpjService';
  */
 export async function POST(req: NextRequest) {
   try {
-    const session = await getSession();
+    const session = await getApiSession(req);
     if (!session) {
       return NextResponse.json(
         { success: false, error: 'Akses ditolak: Sesi tidak ditemukan. Silakan masuk terlebih dahulu.' },

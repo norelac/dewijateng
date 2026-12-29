@@ -6,33 +6,73 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   createIncidentReport,
-  listPublicReports,
+  listPublicReportsPaginated,
+  type ReportSortField,
 } from '@/lib/services/reportService';
+import { buildPaginationMeta, parsePagination, parseSort } from '@/lib/apiQuery';
 
 export const dynamic = 'force-dynamic';
 
+const ALLOWED_REPORT_SORTS: readonly ReportSortField[] = [
+  'created_at',
+  'updated_at',
+  'status',
+  'category',
+  'deadline_at',
+];
+
 /**
  * GET /api/reports
- * Mengambil daftar aduan publik terbaru (Open Data Format)
- * Query Params: ?status=SUBMITTED|IN_PROGRESS|RESOLVED & village_id=uuid & limit=20
+ * Mengambil daftar aduan publik (Open Data Format) dengan pagination, filtering, & sorting.
+ * Query Params:
+ * - Filtering: status, village_id, category, regency, search (atau q)
+ * - Sorting: sort (created_at|updated_at|status|category|deadline_at), order (asc|desc)
+ * - Pagination: page (default 1), limit (default 20, maks 100)
  */
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const status = searchParams.get('status') || undefined;
-    const villageId = searchParams.get('village_id') || undefined;
-    const limit = parseInt(searchParams.get('limit') || '20', 10);
+    const status = searchParams.get('status')?.trim().toUpperCase() || undefined;
+    const villageId = searchParams.get('village_id')?.trim() || undefined;
+    const category = searchParams.get('category')?.trim().toUpperCase() || undefined;
+    const regency = searchParams.get('regency')?.trim() || undefined;
+    const search = (searchParams.get('search') || searchParams.get('q') || '').trim() || undefined;
 
-    const reports = await listPublicReports({
+    const { page, limit } = parsePagination(searchParams, { defaultLimit: 20, maxLimit: 100 });
+    const { sortBy, sortOrder } = parseSort(
+      searchParams,
+      ALLOWED_REPORT_SORTS,
+      'created_at',
+      'desc'
+    );
+
+    const { items, total } = await listPublicReportsPaginated({
       status,
       villageId,
-      limit: isNaN(limit) ? 20 : limit,
+      category,
+      regency,
+      search,
+      page,
+      limit,
+      sortBy,
+      sortOrder,
     });
+
+    const meta = buildPaginationMeta(total, page, limit);
 
     return NextResponse.json({
       success: true,
-      count: reports.length,
-      data: reports,
+      count: items.length,
+      meta,
+      filters: {
+        status: status ?? null,
+        village_id: villageId ?? null,
+        category: category ?? null,
+        regency: regency ?? null,
+        search: search ?? null,
+      },
+      sort: { sortBy, sortOrder },
+      data: items,
     });
   } catch (error: any) {
     console.error('[API /api/reports GET error]:', error);

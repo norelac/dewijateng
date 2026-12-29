@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth';
+import { getApiSession } from '@/lib/auth';
 import { getReportByCode } from '@/lib/services/reportService';
 import { resolveIncidentReport } from '@/lib/services/resolutionService';
 
@@ -13,7 +13,7 @@ export async function POST(
   { params }: { params: { report_code: string } }
 ) {
   try {
-    const session = await getSession();
+    const session = await getApiSession(req);
     if (!session) {
       return NextResponse.json(
         { success: false, error: 'Akses ditolak: Anda harus masuk terlebih dahulu.' },

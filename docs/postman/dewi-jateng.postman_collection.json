@@ -1,0 +1,353 @@
+{
+  "info": {
+    "_postman_id": "d3w1-j4t3ng-uas-pss-2026",
+    "name": "DEWI JATENG REST API (UAS PSS)",
+    "description": "Koleksi Postman resmi untuk pengujian backend DEWI JATENG: Auth (Bearer & Cookie), Pagination, Filtering, Sorting, Geospatial PostGIS, Audit SSH, Trust Score, dan Rate Limiting (429).\n\nDefault `baseUrl` mengarah ke production Vercel (`https://dewijateng-neon.vercel.app`). Ubah variabel `baseUrl` ke `http://localhost:3000` untuk pengujian lokal.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://dewijateng-neon.vercel.app"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "reportCode",
+      "value": "LP-JTG-2026-0012"
+    },
+    {
+      "key": "villageSlug",
+      "value": "getas-semarang"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Auth (Login, Me, Logout)",
+      "item": [
+        {
+          "name": "POST Login (Simpan Bearer Token Otomatis)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 atau 429 (throttled)', function () {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 429]);",
+                  "});",
+                  "pm.test('Header X-RateLimit tersedia', function () {",
+                  "  pm.response.to.have.header('X-RateLimit-Limit');",
+                  "  pm.response.to.have.header('X-RateLimit-Remaining');",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  if (json.data && json.data.token) {",
+                  "    pm.collectionVariables.set('token', json.data.token);",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"disbudparekraf\",\n  \"password\": \"GantiDenganPasswordAkunDemo\",\n  \"remember\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            },
+            "description": "Autentikasi akun untuk memperoleh Bearer Token sekaligus cookie HttpOnly. Dibatasi 10 req/menit/IP — kirim 11x beruntun untuk mendemokan HTTP 429 Too Many Requests."
+          }
+        },
+        {
+          "name": "GET Profil Sesi Aktif (/api/auth/me)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Mengembalikan data user sesi', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.user).to.have.property('role');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "me"]
+            }
+          }
+        },
+        {
+          "name": "POST Logout",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "logout"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Villages (Pagination, Filtering, Sorting, PostGIS)",
+      "item": [
+        {
+          "name": "GET Villages (Pagination + Filter + Sort)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Memiliki metadata pagination & header rate-limit', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.meta).to.have.all.keys('page', 'limit', 'total', 'totalPages', 'hasNext', 'hasPrev');",
+                  "  pm.response.to.have.header('X-RateLimit-Remaining');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/villages?page=1&limit=10&regency=Semarang&category=MANDIRI&sort=trust_score&order=desc",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "villages"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" },
+                { "key": "regency", "value": "Semarang" },
+                { "key": "category", "value": "MANDIRI" },
+                { "key": "sort", "value": "trust_score" },
+                { "key": "order", "value": "desc" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Villages Search (Kata Kunci)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/villages?search=Candirejo&page=1&limit=5",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "villages"],
+              "query": [
+                { "key": "search", "value": "Candirejo" },
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "5" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Desa Wisata Terdekat (PostGIS ST_Distance)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/villages/nearest?lat=-7.3698&lng=110.4285",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "villages", "nearest"],
+              "query": [
+                { "key": "lat", "value": "-7.3698" },
+                { "key": "lng", "value": "110.4285" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Reports (Aduan Publik & Status)",
+      "item": [
+        {
+          "name": "GET Reports (Pagination + Filter Status + Sort)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/reports?page=1&limit=10&status=RESOLVED&sort=created_at&order=desc",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "reports"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" },
+                { "key": "status", "value": "RESOLVED" },
+                { "key": "sort", "value": "created_at" },
+                { "key": "order", "value": "desc" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Detail Report by Code",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/{{reportCode}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "reports", "{{reportCode}}"]
+            }
+          }
+        },
+        {
+          "name": "POST Buat Laporan Aduan Baru (Multipart)",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "title", "value": "Uji Aduan Fasilitas Lampu Taman Mati", "type": "text" },
+                { "key": "category", "value": "FASILITAS_RUSAK", "type": "text" },
+                { "key": "description", "value": "Lampu penerangan di jalur pejalan kaki mati total sejak dua hari lalu.", "type": "text" },
+                { "key": "latitude", "value": "-7.3698", "type": "text" },
+                { "key": "longitude", "value": "110.4285", "type": "text" },
+                { "key": "is_anonymous", "value": "true", "type": "text" },
+                { "key": "reporter_phone", "value": "081234567890", "type": "text" }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/reports",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "reports"]
+            }
+          }
+        },
+        {
+          "name": "PATCH Ubah Status ke IN_PROGRESS (Protected)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"IN_PROGRESS\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/{{reportCode}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "reports", "{{reportCode}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Transparansi, Compliance & Overview",
+      "item": [
+        {
+          "name": "GET Transparansi Desa (Filter & Sort Pos Belanja)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/transparansi?slug={{villageSlug}}&fiscal_year=2026&sort=amount_realized&order=desc",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "transparansi"],
+              "query": [
+                { "key": "slug", "value": "{{villageSlug}}" },
+                { "key": "fiscal_year", "value": "2026" },
+                { "key": "sort", "value": "amount_realized" },
+                { "key": "order", "value": "desc" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST Audit Anomali Harga SSH Jateng",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"activity_name\": \"Semen PC Portland Tipe 1\",\n      \"claimed_unit_price\": 70000,\n      \"category\": \"MATERIAL_FISIK\",\n      \"volume\": 10,\n      \"unit\": \"Sak\"\n    },\n    {\n      \"activity_name\": \"Papan Rambu Peringatan Bahaya Plat Alumunium 60x60cm\",\n      \"claimed_unit_price\": 390000,\n      \"category\": \"KESELAMATAN_K3\",\n      \"volume\": 5,\n      \"unit\": \"Unit\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/compliance/check-anomaly",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "compliance", "check-anomaly"]
+            }
+          }
+        },
+        {
+          "name": "POST Rekalkulasi Trust Score (Protected — Disbudparekraf)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"village_id\": \"a0000000-0000-0000-0000-000000000001\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/compliance/trust-score",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "compliance", "trust-score"]
+            }
+          }
+        },
+        {
+          "name": "GET Disbudparekraf Macro Overview",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/disbudparekraf/overview",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "disbudparekraf", "overview"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - API Documentation",
+      "item": [
+        {
+          "name": "GET OpenAPI 3.0.3 Spec JSON",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/openapi.json",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "openapi.json"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

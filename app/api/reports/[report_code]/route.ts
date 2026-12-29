@@ -4,7 +4,7 @@
 // ==============================================================================
 
 import { NextRequest, NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth';
+import { getApiSession } from '@/lib/auth';
 import { getReportByCode, markReportInProgress } from '@/lib/services/reportService';
 
 export const dynamic = 'force-dynamic';
@@ -60,7 +60,7 @@ export async function PATCH(
   { params }: { params: { report_code: string } }
 ) {
   try {
-    const session = await getSession();
+    const session = await getApiSession(req);
     if (!session) {
       return NextResponse.json(
         { success: false, error: 'Akses ditolak: Anda harus masuk terlebih dahulu.' },

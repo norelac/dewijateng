@@ -73,6 +73,33 @@ export interface ListReportsFilter {
   limit?: number;
 }
 
+export type ReportSortField =
+  | 'created_at'
+  | 'updated_at'
+  | 'status'
+  | 'category'
+  | 'deadline_at';
+
+export interface ListReportsPaginatedOptions {
+  status?: string;
+  villageId?: string;
+  category?: string;
+  regency?: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+  sortBy?: ReportSortField;
+  sortOrder?: 'asc' | 'desc';
+}
+
+const REPORT_SORT_SQL: Record<ReportSortField, string> = {
+  created_at: 'r.created_at',
+  updated_at: 'r.updated_at',
+  status: 'r.status',
+  category: 'r.category',
+  deadline_at: 'r.deadline_at',
+};
+
 const DEFAULT_FALLBACK_PHOTO = '/img/figma/aduan-curug-sebelum.png';
 
 const MAX_PHOTOS = 3;
@@ -389,7 +416,11 @@ export async function listPublicReports(
 
   const result = await query(sqlText, params);
 
-  return result.rows.map((row) => ({
+  return result.rows.map(mapReportRow);
+}
+
+function mapReportRow(row: any): IncidentReportDetail {
+  return {
     id: row.id,
     reportCode: row.report_code,
     villageId: row.village_id,
@@ -427,7 +458,109 @@ export async function listPublicReports(
           resolvedAt: row.resolved_at,
         }
       : null,
-  }));
+  };
+}
+
+/**
+ * Mengambil daftar aduan publik dengan pagination, filtering, dan dynamic sorting.
+ */
+export async function listPublicReportsPaginated(
+  options: ListReportsPaginatedOptions = {}
+): Promise<{ items: IncidentReportDetail[]; total: number }> {
+  const page = Math.max(1, options.page ?? 1);
+  const limit = Math.min(Math.max(1, options.limit ?? 20), 100);
+  const offset = (page - 1) * limit;
+  const sortCol = REPORT_SORT_SQL[options.sortBy ?? 'created_at'] || 'r.created_at';
+  const sortDir = options.sortOrder === 'asc' ? 'ASC' : 'DESC';
+
+  const conditions: string[] = [];
+  const params: any[] = [];
+
+  if (options.status) {
+    params.push(options.status.toUpperCase());
+    conditions.push(`r.status = $${params.length}`);
+  }
+
+  if (options.villageId) {
+    params.push(options.villageId);
+    conditions.push(`r.village_id = $${params.length}`);
+  }
+
+  if (options.category) {
+    params.push(options.category.toUpperCase());
+    conditions.push(`r.category = $${params.length}`);
+  }
+
+  if (options.regency) {
+    params.push(`%${options.regency}%`);
+    conditions.push(`v.regency ILIKE $${params.length}`);
+  }
+
+  if (options.search) {
+    params.push(`%${options.search}%`);
+    conditions.push(
+      `(r.title ILIKE $${params.length} OR r.description ILIKE $${params.length} OR r.report_code ILIKE $${params.length})`
+    );
+  }
+
+  const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+  const countRes = await query<{ total: string }>(
+    `SELECT COUNT(*) AS total
+     FROM incident_reports r
+     LEFT JOIN tourist_villages v ON r.village_id = v.id
+     ${whereSql}`,
+    params
+  );
+  const total = parseInt(countRes.rows[0]?.total || '0', 10);
+
+  const dataParams = [...params, limit, offset];
+  const limitIdx = dataParams.length - 1;
+  const offsetIdx = dataParams.length;
+
+  const result = await query(
+    `SELECT
+      r.id,
+      r.report_code,
+      r.village_id,
+      v.name as village_name,
+      v.regency as village_regency,
+      v.district as village_district,
+      v.pokdarwis_name,
+      v.contact_phone,
+      v.trust_score,
+      r.category,
+      r.title,
+      r.description,
+      r.photo_before_url,
+      r.photo_before_urls,
+      r.deadline_at,
+      r.latitude,
+      r.longitude,
+      r.is_anonymous,
+      r.status,
+      r.created_at,
+      r.updated_at,
+      res.id as resolution_id,
+      res.action_summary,
+      res.photo_after_url,
+      res.officer_name,
+      res.exif_timestamp_verified,
+      res.exif_photo_date,
+      res.resolved_at
+    FROM incident_reports r
+    LEFT JOIN tourist_villages v ON r.village_id = v.id
+    LEFT JOIN report_resolutions res ON r.id = res.report_id
+    ${whereSql}
+    ORDER BY ${sortCol} ${sortDir}, r.created_at DESC
+    LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+    dataParams
+  );
+
+  return {
+    items: result.rows.map(mapReportRow),
+    total,
+  };
 }
 
 /**

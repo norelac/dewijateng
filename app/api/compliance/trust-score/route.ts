@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth';
+import { getApiSession } from '@/lib/auth';
 import {
   calculateVillageTrustScore,
   recalculateAllVillages,
@@ -34,7 +34,7 @@ export async function GET() {
  */
 export async function POST(req: NextRequest) {
   try {
-    const session = await getSession();
+    const session = await getApiSession(req);
     if (!session) {
       return NextResponse.json(
         { success: false, error: 'Sesi tidak ditemukan. Silakan masuk terlebih dahulu.' },

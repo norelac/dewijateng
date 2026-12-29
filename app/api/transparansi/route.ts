@@ -1,20 +1,50 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { derivePhotoUrl, receiptUrlFor } from '@/lib/services/evidenceService';
+import { parseSort } from '@/lib/apiQuery';
 
 export const dynamic = 'force-dynamic';
 
+const ALLOWED_EXPENSE_SORTS = [
+  'created_at',
+  'amount_realized',
+  'claimed_unit_price',
+  'activity_name',
+] as const;
+
+const EXPENSE_SORT_SQL: Record<(typeof ALLOWED_EXPENSE_SORTS)[number], string> = {
+  created_at: 'created_at',
+  amount_realized: 'amount_realized',
+  claimed_unit_price: 'claimed_unit_price',
+  activity_name: 'activity_name',
+};
+
 /**
  * GET /api/transparansi
- * Mengambil data transparansi anggaran dana desa wisata, dokumen LPJ, dan rincian belanja modal
+ * Mengambil data transparansi anggaran dana desa wisata, dokumen LPJ, dan rincian belanja modal.
  * Query params:
  * - village_id: UUID desa wisata
- * - slug: slug desa wisata (misal: "desa-wisata-candirejo")
+ * - slug: slug desa wisata (misal: "candirejo-magelang")
  * - fiscal_year: tahun anggaran (default 2026)
+ * - expense_category: filter kategori pos belanja (MATERIAL_FISIK|UPAH_TENAGA|KESELAMATAN_K3|OPERASIONAL)
+ * - anomaly_only: "true" untuk menampilkan hanya pos belanja terindikasi mark-up SSH
+ * - search / q: cari nama pos belanja
+ * - sort: created_at | amount_realized | claimed_unit_price | activity_name
+ * - order: asc | desc
  */
 export async function GET(req: NextRequest) {
+  const { searchParams } = new URL(req.url);
+  const expenseCategory = searchParams.get('expense_category')?.trim().toUpperCase() || undefined;
+  const anomalyOnly = searchParams.get('anomaly_only') === 'true';
+  const search = (searchParams.get('search') || searchParams.get('q') || '').trim() || undefined;
+  const { sortBy, sortOrder } = parseSort(
+    searchParams,
+    ALLOWED_EXPENSE_SORTS,
+    'created_at',
+    'asc'
+  );
+
   try {
-    const { searchParams } = new URL(req.url);
     const villageId = searchParams.get('village_id');
     const slug = searchParams.get('slug');
     const fiscalYear = parseInt(searchParams.get('fiscal_year') || '2026', 10);
@@ -66,16 +96,31 @@ export async function GET(req: NextRequest) {
     let expenses: any[] = [];
 
     if (grant) {
-      // Ambil rincian pos belanja (grant_expenses)
+      // Ambil rincian pos belanja (grant_expenses) dengan dukungan filter & sorting
+      const expConditions: string[] = ['grant_id = $1'];
+      const expParams: any[] = [grant.id];
+
+      if (expenseCategory) {
+        expParams.push(expenseCategory);
+        expConditions.push(`category = $${expParams.length}`);
+      }
+      if (anomalyOnly) {
+        expConditions.push(`ai_anomaly_flag = true`);
+      }
+      if (search) {
+        expParams.push(`%${search}%`);
+        expConditions.push(`activity_name ILIKE $${expParams.length}`);
+      }
+
       const expRes = await query(
         `SELECT
            id, activity_name, category, volume, unit, claimed_unit_price,
            budget_allocated, amount_realized, remaining_amount,
            ai_anomaly_flag, anomaly_note, created_at
          FROM grant_expenses
-         WHERE grant_id = $1
-         ORDER BY created_at ASC`,
-        [grant.id]
+         WHERE ${expConditions.join(' AND ')}
+         ORDER BY ${EXPENSE_SORT_SQL[sortBy]} ${sortOrder.toUpperCase()}`,
+        expParams
       );
       expenses = expRes.rows;
     }
@@ -234,7 +279,17 @@ export async function GET(req: NextRequest) {
                 receipt_url: null,
                 photo_url: derivePhotoUrl('Pengadaan APD & Rambu K3 Pejalan Kaki (Mark-up Test)', 'KESELAMATAN_K3'),
               },
-            ],
+            ]
+              .filter((e) => (!expenseCategory || e.category === expenseCategory))
+              .filter((e) => (!anomalyOnly || e.ai_anomaly_flag))
+              .filter((e) => (!search || e.activity_name.toLowerCase().includes(search.toLowerCase())))
+              .sort((a, b) => {
+                const dir = sortOrder === 'desc' ? -1 : 1;
+                if (sortBy === 'amount_realized') return (a.amount_realized - b.amount_realized) * dir;
+                if (sortBy === 'claimed_unit_price') return (a.claimed_unit_price - b.claimed_unit_price) * dir;
+                if (sortBy === 'activity_name') return a.activity_name.localeCompare(b.activity_name) * dir;
+                return a.created_at.localeCompare(b.created_at) * dir;
+              }),
           },
         });
       }
